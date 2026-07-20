@@ -30,6 +30,10 @@ import com.toeic.platform.modules.auth.repository.UserRepository;
 import com.toeic.platform.common.utils.DateTimeUtil;
 import com.toeic.platform.common.utils.StringUtil;
 import com.toeic.platform.modules.auth.service.AuthService;
+import com.toeic.platform.modules.profile.entity.UserProfile;
+import com.toeic.platform.modules.profile.repository.UserProfileRepository;
+import com.toeic.platform.modules.teacher.entity.Teacher;
+import com.toeic.platform.modules.teacher.repository.TeacherRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -60,6 +64,8 @@ public class AuthServiceImpl implements AuthService {
     private final UserDetailsService userDetailsService;
     private final PasswordEncoder passwordEncoder;
     private final AuthEmailService authEmailService;
+    private final TeacherRepository teacherRepository;
+    private final UserProfileRepository userProfileRepository;
 
     @Value("${app.auth.password-reset-expiration-minutes}")
     private long passwordResetExpirationMinutes;
@@ -79,7 +85,11 @@ public class AuthServiceImpl implements AuthService {
         user.setStatus(AccountStatus.ACTIVE);
         user.setProvider(AuthProvider.LOCAL); // Đăng ký thường → provider mặc định là LOCAL
 
-        userRepository.save(user);
+        User savedUser = userRepository.save(user);
+        userProfileRepository.save(UserProfile.builder()
+                .user(savedUser)
+                .settings("{}")
+                .build());
     }
 
 
@@ -133,11 +143,13 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public UserProfileResponse getMe() {
         User user = SecurityUtil.getCurrentUserEntity();
 
         return UserProfileResponse.builder()
                 .userId(user.getUserId())
+                .teacherId(resolveTeacherId(user))
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .phoneNumber(user.getPhoneNumber())
@@ -146,6 +158,16 @@ public class AuthServiceImpl implements AuthService {
                 .provider(user.getProvider())
                 .lastLoginAt(user.getLastLoginAt())
                 .build();
+    }
+
+    private Integer resolveTeacherId(User user) {
+        if (user.getRole() != UserRole.TEACHER) {
+            return null;
+        }
+
+        return teacherRepository.findByUserId(user.getUserId())
+                .map(Teacher::getTeacherId)
+                .orElse(null);
     }
 
 

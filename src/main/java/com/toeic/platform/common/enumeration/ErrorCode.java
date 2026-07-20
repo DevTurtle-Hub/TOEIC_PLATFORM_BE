@@ -74,7 +74,13 @@ public enum ErrorCode {
     FILE_UPLOAD_ERROR("3007", "An error occurred while uploading the file.", HttpStatus.INTERNAL_SERVER_ERROR),
     IMPORT_ROW_INVALID("3008", "Import row is invalid.", HttpStatus.BAD_REQUEST),
     COURSE_IMPORT_EMPTY("3009", "Import file has no data rows.", HttpStatus.BAD_REQUEST),
-    UNSUPPORTED_UPLOAD_FILE_TYPE("3010", "Upload file type is not supported.", HttpStatus.BAD_REQUEST);
+    UNSUPPORTED_UPLOAD_FILE_TYPE("3010", "Upload file type is not supported.", HttpStatus.BAD_REQUEST),
+    MESSAGE_QUEUE_UNAVAILABLE("4001", "Message queue is unavailable.", HttpStatus.SERVICE_UNAVAILABLE),
+    NOTIFICATION_NOT_FOUND("5001", "Notification not found.", HttpStatus.NOT_FOUND),
+    CHAT_CONVERSATION_NOT_FOUND("6001", "Chat conversation not found.", HttpStatus.NOT_FOUND),
+    CHAT_MESSAGE_INVALID("6002", "Chat message is invalid.", HttpStatus.BAD_REQUEST),
+    FRIEND_REQUEST_NOT_FOUND("7001", "Friend request not found.", HttpStatus.NOT_FOUND),
+    FRIEND_REQUEST_INVALID("7002", "Friend request is invalid.", HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String message;

@@ -19,9 +19,16 @@ import com.toeic.platform.modules.course.repository.CourseEnrollmentRepository;
 import com.toeic.platform.modules.course.repository.CourseRepository;
 import com.toeic.platform.modules.course.service.CourseAccessPolicy;
 import com.toeic.platform.modules.course.service.CourseLookupService;
+import com.toeic.platform.modules.notification.dto.request.NotificationCreateRequest;
+import com.toeic.platform.modules.notification.enumeration.NotificationType;
+import com.toeic.platform.modules.notification.service.NotificationService;
+import com.toeic.platform.modules.rabbitmq.dto.request.CourseEventRequest;
+import com.toeic.platform.modules.rabbitmq.enumeration.CourseEventType;
+import com.toeic.platform.modules.rabbitmq.producer.CourseEventProducer;
 import com.toeic.platform.modules.teacher.entity.Teacher;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -37,6 +44,7 @@ import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class CourseManagementService {
 
     private final CourseRepository courseRepository;
@@ -44,6 +52,8 @@ public class CourseManagementService {
     private final CourseMapper courseMapper;
     private final CourseLookupService lookupService;
     private final CourseAccessPolicy accessPolicy;
+    private final CourseEventProducer courseEventProducer;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public PageResponse<CourseResponse> getPublicCourses(
@@ -82,7 +92,15 @@ public class CourseManagementService {
         course.setTeacher(accessPolicy.getCurrentTeacherForCourseWrite());
         applyCourseRequest(course, request);
 
-        return courseMapper.toResponse(courseRepository.save(course));
+        Course savedCourse = courseRepository.save(course);
+        publishCourseEvent(savedCourse, CourseEventType.COURSE_CREATED);
+        notifyTeacherCourseChanged(savedCourse, NotificationType.COURSE_CREATED,
+                "Đã tạo khóa học",
+                "Bạn vừa tạo khóa học: " + savedCourse.getTitle() + ".");
+        if (savedCourse.getStatus() == CourseStatus.ACTIVE) {
+            publishCourseEvent(savedCourse, CourseEventType.COURSE_APPROVED);
+        }
+        return courseMapper.toResponse(savedCourse);
     }
 
     @Transactional
@@ -91,15 +109,28 @@ public class CourseManagementService {
 
         Course course = lookupService.getCourse(courseId);
         accessPolicy.validateTeacherOwnership(course);
+        CourseStatus previousStatus = course.getStatus();
         applyCourseRequest(course, request);
 
-        return courseMapper.toResponse(courseRepository.save(course));
+        Course savedCourse = courseRepository.save(course);
+        publishCourseEvent(savedCourse, CourseEventType.COURSE_UPDATED);
+        notifyTeacherCourseChanged(savedCourse, NotificationType.COURSE_UPDATED,
+                "Đã cập nhật khóa học",
+                "Bạn vừa cập nhật khóa học: " + savedCourse.getTitle() + ".");
+        if (previousStatus != CourseStatus.ACTIVE && savedCourse.getStatus() == CourseStatus.ACTIVE) {
+            publishCourseEvent(savedCourse, CourseEventType.COURSE_APPROVED);
+        }
+        return courseMapper.toResponse(savedCourse);
     }
 
     @Transactional
     public void deleteCourse(Integer courseId) {
         Course course = lookupService.getCourse(courseId);
         accessPolicy.validateTeacherOwnership(course);
+        publishCourseEvent(course, CourseEventType.COURSE_DELETED);
+        notifyTeacherCourseChanged(course, NotificationType.COURSE_DELETED,
+                "Đã xóa khóa học",
+                "Bạn vừa xóa khóa học: " + course.getTitle() + ".");
         courseRepository.delete(course);
     }
 
@@ -263,5 +294,48 @@ public class CourseManagementService {
 
     private BigDecimal defaultMoney(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private void publishCourseEvent(Course course, CourseEventType type) {
+        Teacher teacher = course.getTeacher();
+        User teacherUser = teacher == null ? null : teacher.getUser();
+
+        courseEventProducer.publishAfterCommit(CourseEventRequest.builder()
+                .type(type)
+                .courseId(course.getCourseId())
+                .courseTitle(course.getTitle())
+                .price(course.getPrice())
+                .teacherName(teacherUser == null ? null : teacherUser.getFullName())
+                .teacherEmail(teacherUser == null ? null : teacherUser.getEmail())
+                .build());
+    }
+
+    private void notifyTeacherCourseChanged(
+            Course course,
+            NotificationType type,
+            String title,
+            String message
+    ) {
+        Teacher teacher = course.getTeacher();
+        User teacherUser = teacher == null ? null : teacher.getUser();
+        if (teacherUser == null) {
+            log.warn("Skip course notification because teacher user is missing courseId={} teacherId={}",
+                    course.getCourseId(), teacher == null ? null : teacher.getTeacherId());
+            return;
+        }
+
+        log.info("Scheduling course notification recipientUserId={} courseId={} type={}",
+                teacherUser.getUserId(), course.getCourseId(), type);
+        notificationService.notifyUser(teacherUser.getUserId(), NotificationCreateRequest.builder()
+                .type(type)
+                .title(title)
+                .message(message)
+                .linkUrl(type == NotificationType.COURSE_DELETED
+                        ? "/teacher/courses"
+                        : "/teacher/courses/" + course.getCourseId())
+                .courseId(course.getCourseId())
+                .actorUserId(teacherUser.getUserId())
+                .actorName(teacherUser.getFullName())
+                .build());
     }
 }

@@ -1,0 +1,14 @@
+package com.toeic.platform.modules.notification.enumeration;
+
+public enum NotificationType {
+    PROFILE_UPDATED,
+    FREE_COURSE_ENROLLED,
+    PAID_COURSE_PURCHASED,
+    COURSE_CREATED,
+    COURSE_UPDATED,
+    COURSE_DELETED,
+    STUDENT_ENROLLED,
+    FRIEND_REQUEST_RECEIVED,
+    FRIEND_REQUEST_ACCEPTED,
+    FRIEND_REQUEST_REJECTED
+}

@@ -7,6 +7,7 @@ import com.toeic.platform.modules.auth.entity.User;
 import com.toeic.platform.modules.auth.enumeration.AccountStatus;
 import com.toeic.platform.modules.auth.enumeration.UserRole;
 import com.toeic.platform.modules.auth.repository.UserRepository;
+import com.toeic.platform.modules.teacher.dto.request.TeacherProfileUpdateRequest;
 import com.toeic.platform.modules.teacher.dto.request.TeacherRegisterRequest;
 import com.toeic.platform.modules.teacher.dto.response.TeacherResponse;
 import com.toeic.platform.modules.teacher.entity.Teacher;
@@ -74,5 +75,54 @@ public class TeacherServiceImpl implements TeacherService {
         Teacher teacher = teacherRepository.findById(teacherId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Teacher profile not found."));
         return teacherMapper.toResponse(teacher);
+    }
+
+    @Override
+    @Transactional
+    public TeacherResponse updateTeacherProfile(Integer teacherId, TeacherProfileUpdateRequest request) {
+        Teacher teacher = teacherRepository.findById(teacherId)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Teacher profile not found."));
+
+        updateLinkedUser(teacher, request);
+
+        teacherMapper.updateEntity(teacher, request);
+        return teacherMapper.toResponse(teacherRepository.save(teacher));
+    }
+
+    private void updateLinkedUser(Teacher teacher, TeacherProfileUpdateRequest request) {
+        User user = teacher.getUser();
+        if (user == null) {
+            return;
+        }
+
+        if (request.getFullName() != null && !request.getFullName().isBlank()) {
+            user.setFullName(request.getFullName().trim());
+        }
+        if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            ensureEmailAvailable(user.getUserId(), request.getEmail());
+            user.setEmail(request.getEmail().trim());
+        }
+        if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
+            ensurePhoneAvailable(user.getUserId(), request.getPhoneNumber());
+            user.setPhoneNumber(request.getPhoneNumber().trim());
+        }
+
+        userRepository.save(user);
+    }
+
+    private void ensureEmailAvailable(Integer currentUserId, String email) {
+        userRepository.findByEmail(email.trim())
+                .filter(existingUser -> !existingUser.getUserId().equals(currentUserId))
+                .ifPresent(existingUser -> {
+                    throw new AppException(ErrorCode.USER_EXISTED, "Email already exists.");
+                });
+    }
+
+    private void ensurePhoneAvailable(Integer currentUserId, String phoneNumber) {
+        userRepository.findByPhoneNumber(phoneNumber.trim())
+                .filter(existingUser -> !existingUser.getUserId().equals(currentUserId))
+                .ifPresent(existingUser -> {
+                    throw new AppException(ErrorCode.USER_EXISTED, "Phone number already exists.");
+                });
     }
 }

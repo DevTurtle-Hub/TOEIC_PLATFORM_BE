@@ -24,9 +24,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
@@ -64,7 +67,7 @@ public class CourseMapper {
                 .price(course.getPrice())
                 .originalPrice(course.getOriginalPrice())
                 .hot(course.isHot())
-                .tags(course.getTags())
+                .tags(copySet(course.getTags()))
                 .status(toFrontendStatus(course.getStatus()))
                 .rawStatus(course.getStatus())
                 .teacher(teacherUser == null ? null : teacherUser.getFullName())
@@ -145,7 +148,7 @@ public class CourseMapper {
         return CourseScheduleResponse.builder()
                 .deliveryMode(schedule.getDeliveryMode())
                 .shift(schedule.getShift())
-                .weekdays(schedule.getWeekdays())
+                .weekdays(copyList(schedule.getWeekdays()))
                 .startTime(schedule.getStartTime())
                 .endTime(schedule.getEndTime())
                 .location(schedule.getLocation())
@@ -167,15 +170,18 @@ public class CourseMapper {
                 .name(teacher.getUser().getFullName())
                 .email(teacher.getUser().getEmail())
                 .phoneNumber(teacher.getUser().getPhoneNumber())
-                .avatar(null)
-                .degree(null)
-                .major(null)
-                .university(null)
-                .experienceYears(null)
-                .certifications(Collections.singletonList(teacher.getCertificateUrl()))
+                .avatar(teacher.getAvatar())
+                .coverUrl(teacher.getCoverUrl())
+                .gender(teacher.getGender())
+                .address(teacher.getAddress())
+                .degree(teacher.getDegree())
+                .major(teacher.getMajor())
+                .university(teacher.getUniversity())
+                .experienceYears(teacher.getExperienceYears())
+                .certifications(copyList(teacher.getCertifications()))
                 .bio(teacher.getBio())
-                .rating(5.0)
-                .totalStudents(0)
+                .rating(teacher.getRating() == null ? null : teacher.getRating().doubleValue())
+                .totalStudents(teacher.getTotalStudents())
                 .build();
     }
 
@@ -214,5 +220,13 @@ public class CourseMapper {
             case ACTIVE -> "active";
             case DRAFT -> "draft";
         };
+    }
+
+    private <T> List<T> copyList(List<T> values) {
+        return values == null ? Collections.emptyList() : new ArrayList<>(values);
+    }
+
+    private <T> Set<T> copySet(Set<T> values) {
+        return values == null ? Collections.emptySet() : new LinkedHashSet<>(values);
     }
 }

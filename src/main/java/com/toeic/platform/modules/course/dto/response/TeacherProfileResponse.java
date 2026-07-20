@@ -1,5 +1,6 @@
 package com.toeic.platform.modules.course.dto.response;
 
+import com.toeic.platform.common.enumeration.Gender;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -18,6 +19,9 @@ public class TeacherProfileResponse {
     private String email;
     private String phoneNumber;
     private String avatar;
+    private String coverUrl;
+    private Gender gender;
+    private String address;
     private String degree;
     private String major;
     private String university;
