@@ -63,7 +63,10 @@ public class CourseController {
             @PathVariable Integer id,
             @Valid @RequestBody CourseUpsertRequest request
     ) {
-        return ResponseEntity.ok(ApiResponse.success(courseService.updateCourse(id, request)));
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật khóa học thành công!",
+                courseService.updateCourse(id, request)
+        ));
     }
 
     @DeleteMapping("/{id:[0-9]+}")

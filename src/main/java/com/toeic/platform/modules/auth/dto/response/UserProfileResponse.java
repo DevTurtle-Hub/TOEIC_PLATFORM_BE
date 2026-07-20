@@ -16,6 +16,7 @@ import java.time.OffsetDateTime;
 @AllArgsConstructor
 public class UserProfileResponse {
     private Integer userId;
+    private Integer teacherId;
     private String email;
     private String fullName;
     private String phoneNumber;
