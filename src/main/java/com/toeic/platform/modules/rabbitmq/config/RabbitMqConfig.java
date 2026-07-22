@@ -3,6 +3,7 @@ package com.toeic.platform.modules.rabbitmq.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.toeic.platform.modules.rabbitmq.properties.CourseEventQueueProperties;
 import com.toeic.platform.modules.rabbitmq.properties.EmailQueueProperties;
+import com.toeic.platform.modules.rabbitmq.properties.ExamEventQueueProperties;
 import com.toeic.platform.modules.rabbitmq.properties.InvoiceQueueProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.core.Binding;
@@ -24,12 +25,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @RequiredArgsConstructor
 @EnableRabbit
-@EnableConfigurationProperties({EmailQueueProperties.class, InvoiceQueueProperties.class, CourseEventQueueProperties.class})
+@EnableConfigurationProperties({
+        EmailQueueProperties.class,
+        InvoiceQueueProperties.class,
+        CourseEventQueueProperties.class,
+        ExamEventQueueProperties.class
+})
 public class RabbitMqConfig {
 
     private final EmailQueueProperties emailProperties;
     private final InvoiceQueueProperties invoiceProperties;
     private final CourseEventQueueProperties courseEventProperties;
+    private final ExamEventQueueProperties examEventProperties;
 
     @Bean
     public Queue emailQueue() {
@@ -158,6 +165,49 @@ public class RabbitMqConfig {
         return BindingBuilder.bind(courseEventDeadLetterQueue)
                 .to(courseEventDeadLetterExchange)
                 .with(courseEventProperties.getDeadLetterRoutingKey());
+    }
+
+    @Bean
+    public Queue examEventQueue() {
+        return QueueBuilder.durable(examEventProperties.getQueueName())
+                .deadLetterExchange(examEventProperties.getDeadLetterExchangeName())
+                .deadLetterRoutingKey(examEventProperties.getDeadLetterRoutingKey())
+                .build();
+    }
+
+    @Bean
+    public DirectExchange examEventExchange() {
+        return new DirectExchange(examEventProperties.getExchangeName(), true, false);
+    }
+
+    @Bean
+    public Binding examEventBinding(
+            @Qualifier("examEventQueue") Queue examEventQueue,
+            @Qualifier("examEventExchange") DirectExchange examEventExchange
+    ) {
+        return BindingBuilder.bind(examEventQueue)
+                .to(examEventExchange)
+                .with(examEventProperties.getRoutingKey());
+    }
+
+    @Bean
+    public Queue examEventDeadLetterQueue() {
+        return QueueBuilder.durable(examEventProperties.getDeadLetterQueueName()).build();
+    }
+
+    @Bean
+    public DirectExchange examEventDeadLetterExchange() {
+        return new DirectExchange(examEventProperties.getDeadLetterExchangeName(), true, false);
+    }
+
+    @Bean
+    public Binding examEventDeadLetterBinding(
+            @Qualifier("examEventDeadLetterQueue") Queue examEventDeadLetterQueue,
+            @Qualifier("examEventDeadLetterExchange") DirectExchange examEventDeadLetterExchange
+    ) {
+        return BindingBuilder.bind(examEventDeadLetterQueue)
+                .to(examEventDeadLetterExchange)
+                .with(examEventProperties.getDeadLetterRoutingKey());
     }
 
     @Bean
