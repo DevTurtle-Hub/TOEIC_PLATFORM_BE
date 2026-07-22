@@ -12,10 +12,14 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CourseImportDataServiceTest {
 
-    private final CourseImportDataService service = new CourseImportDataService(new ObjectMapper());
+    private final CourseImportDataService service = new CourseImportDataService(
+            new ObjectMapper(),
+            new QuestionImportDataService()
+    );
 
     @Test
     void buildVocabularyDataDetectsBilingualHeaders() {
@@ -68,6 +72,24 @@ class CourseImportDataServiceTest {
         assertEquals("Sao Thổ", question.path("options").get(3).asText());
         assertEquals("B", question.path("correctOption").asText());
         assertEquals("Sao Hỏa được gọi là Hành tinh đỏ do bề mặt chứa nhiều sắt oxit.", question.path("explanation").asText());
+    }
+
+    @Test
+    void buildReadingDataAllowsQuestionOnlyDrafts() {
+        JsonNode data = service.buildReadingData(List.of(row(Map.of(
+                "STT", "1",
+                "Question", "Choose the correct answer.",
+                "Option A", "A",
+                "Option B", "B",
+                "Correct Answer", "A"
+        ))), null, null);
+
+        JsonNode item = data.get(0);
+        assertEquals("QUESTION_SET", item.path("itemType").asText());
+        assertTrue(item.path("passageText").isMissingNode());
+        assertTrue(item.path("imageUrl").isMissingNode());
+        assertEquals(1, item.path("questions").size());
+        assertEquals("Choose the correct answer.", item.path("questions").get(0).path("question").asText());
     }
 
     private ImportedRow row(Map<String, String> rawValues) {

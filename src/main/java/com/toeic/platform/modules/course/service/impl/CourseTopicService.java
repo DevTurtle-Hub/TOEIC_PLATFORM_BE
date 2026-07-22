@@ -1,11 +1,15 @@
 package com.toeic.platform.modules.course.service.impl;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.toeic.platform.common.enumeration.ErrorCode;
 import com.toeic.platform.common.exception.AppException;
 import com.toeic.platform.modules.course.dto.request.TopicUpsertRequest;
 import com.toeic.platform.modules.course.dto.response.TopicResponse;
 import com.toeic.platform.modules.course.entity.CourseLessonData;
+import com.toeic.platform.modules.course.entity.CourseQuestion;
+import com.toeic.platform.modules.course.entity.CourseQuestionOption;
+import com.toeic.platform.modules.course.entity.CourseQuestionSet;
 import com.toeic.platform.modules.course.entity.CourseTopic;
 import com.toeic.platform.modules.course.entity.LearningModule;
 import com.toeic.platform.modules.course.enumeration.LearningModuleContentType;
@@ -66,6 +70,11 @@ public class CourseTopicService {
         if (existingTopic && topicType == LearningModuleContentType.VOCABULARY) {
             normalizedData = mergeVocabularyTopicData(topic, normalizedData);
         }
+        if (isQuestionBackedTopic(topicType)) {
+            replaceQuestionData(topic, topicType, normalizedData);
+        } else {
+            topic.getQuestionSets().clear();
+        }
         upsertLessonData(topic, topicType, normalizedData, request.getMetadata());
 
         return courseMapper.toTopicResponse(courseTopicRepository.save(topic));
@@ -111,8 +120,151 @@ public class CourseTopicService {
         }
 
         lessonData.setContentType(topicType);
-        lessonData.setDataJson(lessonDataService.writeJson(normalizedData, CourseLessonDataService.DEFAULT_TOPIC_DATA));
+        String dataJson = isQuestionBackedTopic(topicType)
+                ? CourseLessonDataService.DEFAULT_TOPIC_DATA
+                : lessonDataService.writeJson(normalizedData, CourseLessonDataService.DEFAULT_TOPIC_DATA);
+        lessonData.setDataJson(dataJson);
         lessonData.setMetadataJson(lessonDataService.writeJson(metadata, null));
+    }
+
+    private void replaceQuestionData(
+            CourseTopic topic,
+            LearningModuleContentType topicType,
+            JsonNode normalizedData
+    ) {
+        topic.getQuestionSets().clear();
+        if (normalizedData == null || !normalizedData.isArray()) {
+            return;
+        }
+
+        for (int index = 0; index < normalizedData.size(); index++) {
+            JsonNode item = normalizedData.get(index);
+            if (topicType == LearningModuleContentType.READING) {
+                topic.getQuestionSets().add(buildReadingQuestionSet(topic, item, index));
+            } else if (topicType == LearningModuleContentType.LISTENING) {
+                topic.getQuestionSets().add(buildListeningQuestionSet(topic, item, index));
+            }
+        }
+    }
+
+    private CourseQuestionSet buildReadingQuestionSet(CourseTopic topic, JsonNode item, int orderIndex) {
+        CourseQuestionSet questionSet = buildQuestionSet(topic, LearningModuleContentType.READING, item, orderIndex);
+        JsonNode questions = item.path("questions");
+        for (int index = 0; index < questions.size(); index++) {
+            questionSet.getQuestions().add(buildQuestion(questionSet, questions.get(index), index));
+        }
+        return questionSet;
+    }
+
+    private CourseQuestionSet buildListeningQuestionSet(CourseTopic topic, JsonNode item, int orderIndex) {
+        CourseQuestionSet questionSet = buildQuestionSet(topic, LearningModuleContentType.LISTENING, item, orderIndex);
+        questionSet.getQuestions().add(buildQuestion(questionSet, item, 0));
+        return questionSet;
+    }
+
+    private CourseQuestionSet buildQuestionSet(
+            CourseTopic topic,
+            LearningModuleContentType topicType,
+            JsonNode item,
+            int orderIndex
+    ) {
+        CourseQuestionSet questionSet = new CourseQuestionSet();
+        questionSet.setTopic(topic);
+        questionSet.setContentType(topicType);
+        questionSet.setItemType(textOrDefault(item, "itemType", topicType.name()));
+        questionSet.setGroupType(text(item, "groupType"));
+        questionSet.setToeicPart(integer(item, "toeicPart"));
+        questionSet.setTitle(text(item, "title"));
+        questionSet.setPassageText(text(item, "passageText"));
+        questionSet.setTranscript(text(item, "transcript"));
+        questionSet.setImageUrl(text(item, "imageUrl"));
+        questionSet.setImageFileName(text(item, "imageFileName"));
+        questionSet.setAudioUrl(text(item, "audioUrl"));
+        questionSet.setAudioFileName(text(item, "audioFileName"));
+        questionSet.setOrderIndex(orderIndex);
+        return questionSet;
+    }
+
+    private CourseQuestion buildQuestion(CourseQuestionSet questionSet, JsonNode item, int orderIndex) {
+        CourseQuestion question = new CourseQuestion();
+        question.setQuestionSet(questionSet);
+        question.setExternalId(text(item, "id"));
+        question.setQuestionText(textOrDefault(item, "question", ""));
+        question.setCorrectOption(textOrDefault(item, "correctOption", ""));
+        question.setExplanation(text(item, "explanation"));
+        question.setDifficulty(text(item, "difficulty"));
+        question.setPartNumber(integer(item, "partNumber"));
+        question.setOrderIndex(orderIndex);
+
+        JsonNode options = item.path("options");
+        if (options.isArray()) {
+            for (int index = 0; index < options.size(); index++) {
+                String label = optionLabel(index);
+                String optionText = options.get(index).asText("");
+                question.getOptions().add(buildQuestionOption(question, label, optionText, index));
+            }
+        }
+        return question;
+    }
+
+    private CourseQuestionOption buildQuestionOption(
+            CourseQuestion question,
+            String label,
+            String optionText,
+            int orderIndex
+    ) {
+        CourseQuestionOption option = new CourseQuestionOption();
+        option.setQuestion(question);
+        option.setLabel(label);
+        option.setOptionText(optionText);
+        option.setCorrect(matchesCorrectOption(question.getCorrectOption(), label, optionText, orderIndex));
+        option.setOrderIndex(orderIndex);
+        return option;
+    }
+
+    private boolean matchesCorrectOption(String correctOption, String label, String optionText, int optionIndex) {
+        if (correctOption == null) {
+            return false;
+        }
+        String normalizedCorrect = correctOption.trim();
+        return normalizedCorrect.equalsIgnoreCase(label)
+                || normalizedCorrect.equalsIgnoreCase(String.valueOf(optionIndex + 1))
+                || normalizedCorrect.equalsIgnoreCase(optionText == null ? "" : optionText.trim());
+    }
+
+    private boolean isQuestionBackedTopic(LearningModuleContentType topicType) {
+        return topicType == LearningModuleContentType.READING
+                || topicType == LearningModuleContentType.LISTENING;
+    }
+
+    private String optionLabel(int index) {
+        return String.valueOf((char) ('A' + index));
+    }
+
+    private String text(JsonNode node, String field) {
+        if (node == null || node.path(field).asText("").isBlank()) {
+            return null;
+        }
+        return node.path(field).asText().trim();
+    }
+
+    private String textOrDefault(JsonNode node, String field, String defaultValue) {
+        String value = text(node, field);
+        return value == null ? defaultValue : value;
+    }
+
+    private Integer integer(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        if (node.path(field).canConvertToInt()) {
+            return node.path(field).asInt();
+        }
+        try {
+            return Integer.parseInt(node.path(field).asText().trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     @Transactional

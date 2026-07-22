@@ -64,6 +64,7 @@ public enum ErrorCode {
     LESSON_NOT_FOUND("2009", "Lesson not found.", HttpStatus.NOT_FOUND),
     EXAM_NOT_FOUND("2010", "Exam not found.", HttpStatus.NOT_FOUND),
     COURSE_CONTENT_INVALID("2011", "Course content is invalid.", HttpStatus.BAD_REQUEST),
+    EXAM_INVALID("2012", "Exam is invalid.", HttpStatus.BAD_REQUEST),
 
     INVALID_FILE_FORMAT("3001", "Invalid or empty Excel file format.", HttpStatus.BAD_REQUEST),
     UNSUPPORTED_EXCEL_TEMPLATE("3002", "Excel template is not supported or unrecognized.", HttpStatus.BAD_REQUEST),

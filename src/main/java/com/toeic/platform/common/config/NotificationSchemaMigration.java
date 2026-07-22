@@ -32,6 +32,9 @@ public class NotificationSchemaMigration {
                         'COURSE_UPDATED',
                         'COURSE_DELETED',
                         'STUDENT_ENROLLED',
+                        'EXAM_SUBMITTED',
+                        'EXAM_EXPIRED',
+                        'EXAM_ATTEMPT_LIMIT_REACHED',
                         'FRIEND_REQUEST_RECEIVED',
                         'FRIEND_REQUEST_ACCEPTED',
                         'FRIEND_REQUEST_REJECTED'

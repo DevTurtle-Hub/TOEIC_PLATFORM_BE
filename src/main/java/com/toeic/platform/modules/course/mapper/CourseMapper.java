@@ -2,6 +2,8 @@ package com.toeic.platform.modules.course.mapper;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.toeic.platform.modules.auth.entity.User;
 import com.toeic.platform.modules.course.dto.response.CourseResponse;
 import com.toeic.platform.modules.course.dto.response.CourseScheduleResponse;
@@ -13,6 +15,9 @@ import com.toeic.platform.modules.course.dto.response.TopicResponse;
 import com.toeic.platform.modules.course.entity.Course;
 import com.toeic.platform.modules.course.entity.CourseEnrollment;
 import com.toeic.platform.modules.course.entity.CourseLessonData;
+import com.toeic.platform.modules.course.entity.CourseQuestion;
+import com.toeic.platform.modules.course.entity.CourseQuestionOption;
+import com.toeic.platform.modules.course.entity.CourseQuestionSet;
 import com.toeic.platform.modules.course.entity.CourseSchedule;
 import com.toeic.platform.modules.course.entity.CourseStage;
 import com.toeic.platform.modules.course.entity.CourseTopic;
@@ -115,14 +120,14 @@ public class CourseMapper {
 
     public TopicResponse toTopicResponse(CourseTopic topic) {
         CourseLessonData lessonData = topic.getLessonData();
-        String dataJson = lessonData == null ? null : lessonData.getDataJson();
         String metadataJson = lessonData == null ? null : lessonData.getMetadataJson();
+        LearningModuleContentType contentType = resolveTopicContentType(topic, lessonData);
 
         return TopicResponse.builder()
                 .id(topic.getExternalId())
                 .title(topic.getTitle())
-                .contentType(resolveTopicContentType(topic, lessonData))
-                .data(readJson(dataJson, true))
+                .contentType(contentType)
+                .data(resolveTopicData(topic, lessonData, contentType))
                 .metadata(readJson(metadataJson, false))
                 .build();
     }
@@ -138,6 +143,116 @@ public class CourseMapper {
             return topic.getTopicType();
         }
         return null;
+    }
+
+    private JsonNode resolveTopicData(
+            CourseTopic topic,
+            CourseLessonData lessonData,
+            LearningModuleContentType contentType
+    ) {
+        if (isQuestionBackedTopic(contentType)
+                && topic.getQuestionSets() != null
+                && !topic.getQuestionSets().isEmpty()) {
+            return buildQuestionData(topic, contentType);
+        }
+
+        String dataJson = lessonData == null ? null : lessonData.getDataJson();
+        return readJson(dataJson, true);
+    }
+
+    private JsonNode buildQuestionData(CourseTopic topic, LearningModuleContentType contentType) {
+        ArrayNode data = objectMapper.createArrayNode();
+        topic.getQuestionSets().stream()
+                .sorted(Comparator.comparing(questionSet -> safeOrder(questionSet.getOrderIndex())))
+                .forEach(questionSet -> appendQuestionSet(data, questionSet, contentType));
+        return data;
+    }
+
+    private void appendQuestionSet(
+            ArrayNode data,
+            CourseQuestionSet questionSet,
+            LearningModuleContentType contentType
+    ) {
+        if (contentType == LearningModuleContentType.LISTENING) {
+            questionSet.getQuestions().stream()
+                    .sorted(Comparator.comparing(question -> safeOrder(question.getOrderIndex())))
+                    .forEach(question -> data.add(buildListeningItem(questionSet, question)));
+            return;
+        }
+
+        ObjectNode item = buildQuestionSetItem(questionSet);
+        ArrayNode questions = objectMapper.createArrayNode();
+        questionSet.getQuestions().stream()
+                .sorted(Comparator.comparing(question -> safeOrder(question.getOrderIndex())))
+                .map(this::buildQuestionItem)
+                .forEach(questions::add);
+        item.set("questions", questions);
+        data.add(item);
+    }
+
+    private ObjectNode buildListeningItem(CourseQuestionSet questionSet, CourseQuestion question) {
+        ObjectNode item = buildQuestionSetItem(questionSet);
+        appendQuestionFields(item, question);
+        return item;
+    }
+
+    private ObjectNode buildQuestionSetItem(CourseQuestionSet questionSet) {
+        ObjectNode item = objectMapper.createObjectNode();
+        putIfPresent(item, "itemType", questionSet.getItemType());
+        putIfPresent(item, "groupType", questionSet.getGroupType());
+        if (questionSet.getToeicPart() != null) {
+            item.put("toeicPart", questionSet.getToeicPart());
+        }
+        putIfPresent(item, "title", questionSet.getTitle());
+        putIfPresent(item, "passageText", questionSet.getPassageText());
+        putIfPresent(item, "transcript", questionSet.getTranscript());
+        putIfPresent(item, "imageUrl", questionSet.getImageUrl());
+        putIfPresent(item, "imageFileName", questionSet.getImageFileName());
+        putIfPresent(item, "audioUrl", questionSet.getAudioUrl());
+        putIfPresent(item, "audioFileName", questionSet.getAudioFileName());
+        return item;
+    }
+
+    private ObjectNode buildQuestionItem(CourseQuestion question) {
+        ObjectNode item = objectMapper.createObjectNode();
+        appendQuestionFields(item, question);
+        return item;
+    }
+
+    private void appendQuestionFields(ObjectNode item, CourseQuestion question) {
+        putIfPresent(item, "id", question.getExternalId());
+        putIfPresent(item, "question", question.getQuestionText());
+        item.set("options", buildOptions(question));
+        putIfPresent(item, "correctOption", question.getCorrectOption());
+        putIfPresent(item, "explanation", question.getExplanation());
+        putIfPresent(item, "difficulty", question.getDifficulty());
+        if (question.getPartNumber() != null) {
+            item.put("partNumber", question.getPartNumber());
+        }
+    }
+
+    private ArrayNode buildOptions(CourseQuestion question) {
+        ArrayNode options = objectMapper.createArrayNode();
+        question.getOptions().stream()
+                .sorted(Comparator.comparing(option -> safeOrder(option.getOrderIndex())))
+                .map(CourseQuestionOption::getOptionText)
+                .forEach(options::add);
+        return options;
+    }
+
+    private boolean isQuestionBackedTopic(LearningModuleContentType contentType) {
+        return contentType == LearningModuleContentType.READING
+                || contentType == LearningModuleContentType.LISTENING;
+    }
+
+    private int safeOrder(Integer orderIndex) {
+        return orderIndex == null ? 0 : orderIndex;
+    }
+
+    private void putIfPresent(ObjectNode node, String field, String value) {
+        if (value != null && !value.isBlank()) {
+            node.put(field, value);
+        }
     }
 
     private CourseScheduleResponse toScheduleResponse(CourseSchedule schedule) {
